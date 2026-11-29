@@ -49,6 +49,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .pill.late{background:#fde8e6;color:var(--red)}.pill.fact{background:var(--pale);color:#7a6024}
 .notice{background:var(--pale);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:13px;margin:12px 0}
 .err{color:var(--red)}
+.saved{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #f0f0ee}
+.saved:last-child{border-bottom:0}
+.saved .acts{text-align:right}
 input.amt,input.code{font-size:20px;padding:12px;width:100%;border:1px solid #ccc;border-radius:8px;font-variant-numeric:tabular-nums}
 label{display:block;font-size:12px;color:#666;margin:12px 0 6px}
 .center{text-align:center}
@@ -125,7 +128,9 @@ en: {
   credits: 'Credits and credit memos', memo: 'Memo', noMemos: 'No credit memos.', pdfFail: 'The PDF is not available right now.',
   back: 'My account', print: 'Print / Save as PDF', stmtFor: 'STATEMENT FOR', stmtDate: 'STATEMENT DATE', totalOpen: 'Total open invoices',
   unapplied: 'Credits and adjustments on account not yet applied to an invoice:', afterCredits: 'Balance after credits:', factorNote: '* Pay these invoices to our factor, not to Barocco:',
-  activity: 'Account activity since', desc: 'Description', charges: 'Charges / credits', forward: 'Balance brought forward', aging: 'Aging', payOnline: 'Pay online any time at your secure Barocco link.'
+  activity: 'Account activity since', desc: 'Description', charges: 'Charges / credits', forward: 'Balance brought forward', aging: 'Aging', payOnline: 'Pay online any time at your secure Barocco link.',
+  savedCards: 'Saved cards', noCards: 'No card saved yet.', isDefault: 'Default', expires: 'Expires', makeDefault: 'Make default', remove: 'Remove', removeQ: 'Remove this card?', yesRemove: 'Yes, remove', keep: 'Keep it',
+  addNew: 'Add a new card', seeCards: 'See my saved cards', cardsFail: 'We could not load your saved cards right now.', held: 'This card is holding an open order, so it cannot be removed. Please contact your representative.', changeFail: 'That did not work. Please try again.'
 },
 es: {
   other: 'English', pay: 'Pagar', card: 'Tarjeta guardada', account: 'Mi cuenta', loading: 'Cargando…',
@@ -156,7 +161,9 @@ es: {
   credits: 'Créditos y notas de crédito', memo: 'Nota', noMemos: 'No hay notas de crédito.', pdfFail: 'El PDF no está disponible ahora.',
   back: 'Mi cuenta', print: 'Imprimir / Guardar PDF', stmtFor: 'ESTADO DE CUENTA DE', stmtDate: 'FECHA', totalOpen: 'Total de facturas abiertas',
   unapplied: 'Créditos y ajustes de la cuenta aún no aplicados a una factura:', afterCredits: 'Saldo después de créditos:', factorNote: '* Pague estas facturas a nuestro factor, no a Barocco:',
-  activity: 'Movimientos desde', desc: 'Descripción', charges: 'Cargos / créditos', forward: 'Saldo anterior', aging: 'Antigüedad', payOnline: 'Pague en línea cuando quiera con su enlace seguro de Barocco.'
+  activity: 'Movimientos desde', desc: 'Descripción', charges: 'Cargos / créditos', forward: 'Saldo anterior', aging: 'Antigüedad', payOnline: 'Pague en línea cuando quiera con su enlace seguro de Barocco.',
+  savedCards: 'Tarjetas guardadas', noCards: 'Aún no hay tarjeta guardada.', isDefault: 'Principal', expires: 'Vence', makeDefault: 'Usar como principal', remove: 'Quitar', removeQ: '¿Quitar esta tarjeta?', yesRemove: 'Sí, quitar', keep: 'Conservar',
+  addNew: 'Agregar tarjeta nueva', seeCards: 'Ver mis tarjetas guardadas', cardsFail: 'No pudimos cargar sus tarjetas en este momento.', held: 'Esta tarjeta tiene un pedido retenido y no se puede quitar. Comuníquese con su representante.', changeFail: 'No funcionó. Inténtelo de nuevo.'
 }};
 var ES_ERR = {
   'This link is no longer active.': 'Este enlace ya no está activo.', 'This link has expired.': 'Este enlace ha vencido.', 'Link not found': 'Enlace no encontrado',
@@ -220,10 +227,14 @@ function start() {
   if (RETURNED) {
     var back = location.pathname + location.search;
     try { back = sessionStorage.getItem('bw_back') || back; } catch (e) {}
-    return draw(function () {
+    var doneView = function () {
       tabsEl.classList.add('hide');
-      setMain(card(t('doneTitle'), '<p>' + esc(t('doneText')) + '</p><p><a class="btn ghost" href="' + esc(back) + '">' + esc(t('backAccount')) + '</a></p>'));
-    });
+      setMain(card(t('doneTitle'), '<p>' + esc(t('doneText')) + '</p><p><a class="btn ghost" href="' + esc(back) + '">' + esc(t('backAccount')) + '</a></p>') +
+        (CARDS && CARDS.status === 'ok' && CARDS.cards.length ? card(t('savedCards'), cardRows(CARDS.cards, false)) : ''));
+    };
+    draw(doneView);
+    // back from the secure form: copy the card Authorize.Net now holds into the account and show it
+    return loadCards(function () { if (VIEW === doneView) draw(doneView); });
   }
   rpc('open', { p_token: TOKEN, p_session: SESSION || null }).then(function (o) {
     OPEN = o || { status: 'invalid' };
@@ -396,8 +407,31 @@ function redirect(action, token) {
 }
 
 /* ---------- Card on file (no code) ---------- */
+var CARDS = null;   // { status, cards } from pay-cards; brand, last 4 and expiry only
+function cardsApi(action, extra) {
+  var body = { action: action, token: TOKEN, session: SESSION || null };
+  if (extra) for (var k in extra) body[k] = extra[k];
+  return fetch(SB + '/functions/v1/pay-cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+}
+function cardName(c) { return String(c.brand || 'Card').replace('AmericanExpress', 'American Express') + ' &bull;&bull;&bull;&bull; ' + esc(c.last4 || ''); }
+function cardRows(list, manage) {
+  if (!list.length) return '<p class="muted">' + esc(t('noCards')) + '</p>';
+  return list.map(function (c) {
+    var exp = c.exp_month ? (c.exp_month < 10 ? '0' : '') + c.exp_month + '/' + c.exp_year : '';
+    return '<div class="saved" data-card="' + c.id + '"><div><b>' + cardName(c) + '</b>' + (c.is_default ? ' <span class="pill fact">' + esc(t('isDefault')) + '</span>' : '') +
+      (exp ? '<div class="muted">' + esc(t('expires')) + ' ' + exp + '</div>' : '') + '</div>' +
+      (manage ? '<div class="acts">' + (c.is_default || list.length < 2 ? '' : '<button class="btn small ghost" data-def="' + c.id + '">' + esc(t('makeDefault')) + '</button> ') +
+        '<button class="btn small ghost" data-rm="' + c.id + '">' + esc(t('remove')) + '</button></div>' : '') + '</div>';
+  }).join('');
+}
 function cardTab() {
-  setMain(card(t('card'), '<p>' + esc(t('cardText')) + '</p><button class="btn gold block" id="addCard">&#128274; ' + esc(t('addCard')) + '</button>'));
+  var addBtn = '<p>' + esc(t('cardText')) + '</p><button class="btn gold block" id="addCard">&#128274; ' + esc(t('addNew')) + '</button>';
+  var body;
+  if (!CARDS) body = '<p class="muted">' + esc(t('loading')) + '</p>';
+  else if (CARDS.status === 'ok') body = cardRows(CARDS.cards || [], true);
+  else if (CARDS.status === 'needs_code') body = '<button class="btn ghost block" id="seeCards">' + esc(t('seeCards')) + '</button>';
+  else body = '<p class="muted">' + esc(t('cardsFail')) + '</p>';
+  setMain(card(t('savedCards'), body + (CARDS && CARDS.msg ? '<p class="err">' + esc(t(CARDS.msg)) + '</p>' : '')) + card(t('card'), addBtn));
   by('addCard').onclick = function () {
     this.disabled = true;
     if (MODE === 'pay' && OPEN.purpose === 'save_card') return payFlow(PAY_TOKEN, 'card');
@@ -405,6 +439,28 @@ function cardTab() {
       if (r.status === 'ok') payFlow(r.pay_token, 'card'); else draw(function () { note('<span class="err">' + esc(t('cardFail')) + '</span>'); });
     }).catch(fail);
   };
+  var see = by('seeCards');
+  if (see) see.onclick = function () { codeScreen(function () { CARDS = null; mark('card'); draw(cardTab); }); };
+  main.querySelectorAll('[data-def]').forEach(function (b) { b.onclick = function () { b.disabled = true; changeCard('default', +b.getAttribute('data-def')); }; });
+  main.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { confirmRemove(+b.getAttribute('data-rm')); }; });
+  if (!CARDS) loadCards(function () { if (TAB === 'card') draw(cardTab); });
+}
+function loadCards(then) {
+  cardsApi('list').then(function (r) { CARDS = r || { status: 'failed' }; then(); }).catch(function () { CARDS = { status: 'failed' }; then(); });
+}
+function confirmRemove(id) {
+  var row = main.querySelector('[data-card="' + id + '"] .acts');
+  if (!row) return;
+  row.innerHTML = '<div class="muted" style="margin-bottom:6px">' + esc(t('removeQ')) + '</div><button class="btn small" id="yesRm">' + esc(t('yesRemove')) + '</button> <button class="btn small ghost" id="noRm">' + esc(t('keep')) + '</button>';
+  by('noRm').onclick = function () { draw(cardTab); };
+  by('yesRm').onclick = function () { this.disabled = true; changeCard('remove', id); };
+}
+function changeCard(action, id) {
+  cardsApi(action, { id: id }).then(function (r) {
+    if (r.status === 'ok') CARDS = r;
+    else CARDS = { status: 'ok', cards: (CARDS && CARDS.cards) || [], msg: r.status === 'held' ? 'held' : 'changeFail' };
+    draw(cardTab);
+  }).catch(fail);
 }
 
 /* ---------- My account ---------- */
