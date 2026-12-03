@@ -367,7 +367,7 @@ function handlePay(d, payToken, from) {
   if (d.status === 'redirect') return redirect(d.action, d.token);
   if (d.status === 'paid') return draw(function () {
     setMain(card(t('invoice') + ' ' + (d.invoiceNumber || ''), '<h3 style="margin:0 0 8px">' + esc(t('paidTitle')) + '</h3><p>' + esc(t('paidText')) + '</p>' +
-      (d.viewUrl ? '<a class="btn ghost block" href="' + esc(d.viewUrl) + '" target="_blank" rel="noopener">' + esc(t('viewPdf')) + '</a>' : '')));
+      ''));
   });
   if (d.status === 'amount_form') return draw(function () { amountForm(d, payToken, from); });
   fail();
@@ -388,7 +388,7 @@ function amountForm(d, payToken, from) {
     '<label for="amt">' + esc(t('amount')) + '</label><input id="amt" class="amt" type="number" inputmode="decimal" step="0.01" min="0.01" max="' + bal + '" value="' + bal.toFixed(2) + '">' +
     '<button class="btn gold block" id="go" style="margin-top:14px">&#128274; ' + esc(t('secure')) + '</button>' +
     '<p class="muted center">' + esc(t('stores')) + '</p>' +
-    (d.viewUrl ? '<p><a class="btn ghost block" href="' + esc(d.viewUrl) + '" target="_blank" rel="noopener">' + esc(t('viewPdf')) + '</a></p>' : '') +
+
     (lines ? '<div class="scroll"><table><thead><tr><th>' + esc(t('style')) + '</th><th>' + esc(t('color')) + '</th><th>' + esc(t('qty')) + '</th><th class="n">' + esc(t('price')) + '</th></tr></thead><tbody>' + lines + '</tbody></table></div>' : '')));
   by('go').onclick = function () {
     var a = parseFloat(by('amt').value);
@@ -484,12 +484,39 @@ function accountTab() {
   by('stmtBtn').onclick = function () { draw(statementView); window.scrollTo(0, 0); };
   wirePay();
   main.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = function () {
-    var w = window.open('', '_blank'); b.disabled = true;
-    rpc('invoice_links', { p_token: TOKEN, p_session: SESSION || null, p_invoice: b.getAttribute('data-pdf') }).then(function (r) {
+    var inv = b.getAttribute('data-pdf'); b.disabled = true;
+    rpc('invoice_detail', { p_token: TOKEN, p_session: SESSION || null, p_invoice: inv }).then(function (r) {
       b.disabled = false;
-      if (r.status === 'ok' && r.view_url) { if (w) w.location = r.view_url; else location.href = r.view_url; } else { if (w) w.close(); alert(t('pdfFail')); }
-    });
+      if (r && r.status === 'ok') { draw(function () { invoiceView(r); }); window.scrollTo(0, 0); }
+      else { b.textContent = t('pdfFail'); }
+    }).catch(function () { b.disabled = false; b.textContent = t('pdfFail'); });
   }; });
+}
+
+/* ---------- Invoice (printable, on this page; Part 63, Dec 3 2026) ---------- */
+function invoiceView(r) {
+  var hd = r.header || {}, ls = r.lines || [];
+  function row(k, v) { return '<div class="row" style="margin-top:4px"><span class="muted">' + esc(k) + '</span><span>' + v + '</span></div>'; }
+  var pcs = ls.reduce(function (a, l) { return a + (Number(l.qty) || 0); }, 0);
+  var lines = ls.map(function (l) {
+    var sg = (l.grid || []).filter(function (g) { return Number(g.qty) > 0; }).map(function (g) { return '<span class="sizecell">' + esc(g.size) + ':' + esc(g.qty) + '</span>'; }).join(' ');
+    return '<tr><td><b>' + esc(l.style || '') + '</b><br><span class="muted">' + esc(l.desc || '') + '</span></td><td>' + esc(l.color || '') + '</td><td>' + esc(l.qty || 0) + (sg ? '<div class="sizegrid">' + sg + '</div>' : '') + '</td><td class="n">' + money(l.price) + '</td><td class="n">' + money(l.amount) + '</td></tr>';
+  }).join('');
+  var h = '<p class="screen-only"><button class="btn ghost small" id="back">&larr; ' + esc(t('back')) + '</button> <button class="btn gold small" id="print">' + esc(t('print')) + '</button></p>' +
+    '<div id="stmt"><div class="sh"><div style="font-weight:700;letter-spacing:2px;font-size:18px">BAROCCO WHOLESALE</div><div style="font-size:11px;color:#cfc7b3">Pandora International LLC dba Barocco, 1326 Santee Street, Los Angeles, CA 90015</div></div><div class="sb">' +
+    '<div class="row" style="margin-top:0"><div><div class="muted">' + esc(t('invoice')) + '</div><b style="font-size:17px">' + esc(hd.invoice_number) + '</b><div class="muted">' + esc(hd.customer || '') + ' &middot; ' + esc(hd.customer_code || '') + '</div>' + (hd.ship_to ? '<div class="muted">' + esc(hd.ship_to) + '</div>' : '') + '</div>' +
+    '<div style="text-align:right"><div class="muted">' + esc(t('date')) + '</div><b>' + dt(hd.invoice_date) + '</b>' + (hd.due_date ? '<div class="muted">' + esc(t('due')) + ' ' + dt(hd.due_date) + '</div>' : '') + (hd.terms ? '<div class="muted">' + esc(t('terms')) + ' ' + esc(hd.terms) + '</div>' : '') + '</div></div>' +
+    (hd.customer_po ? row('PO', esc(hd.customer_po)) : '') + (hd.order_number ? row('Order', esc(hd.order_number)) : '') + (hd.tracking ? row('Tracking', esc(hd.tracking)) : '') +
+    (lines ? '<div class="scroll" style="margin-top:12px"><table><thead><tr><th>' + esc(t('style')) + '</th><th>' + esc(t('color')) + '</th><th>' + esc(t('qty')) + '</th><th class="n">' + esc(t('price')) + '</th><th class="n">' + esc(t('amountCol')) + '</th></tr></thead><tbody>' + lines + '</tbody></table></div>' : '') +
+    '<div style="margin-top:12px">' + (pcs ? row('Pcs', String(pcs)) : '') + row('Subtotal', money(hd.subtotal)) +
+    (Number(hd.discount) ? row('Loyalty Discount', '-' + money(hd.discount)) : '') + (Number(hd.shipping) ? row('Shipping', money(hd.shipping)) : '') +
+    (Number(hd.tax) ? row('Tax', money(hd.tax)) : '') + (Number(hd.other) ? row('Other', money(hd.other)) : '') +
+    row(t('invTotal'), '<b>' + money(hd.total) + '</b>') + (Number(hd.paid) ? row(t('paidSoFar'), money(hd.paid)) : '') +
+    '<div class="row"><b>' + esc(t('balDue')) + '</b><b class="big">' + money(hd.balance) + '</b></div></div>' +
+    '<p class="muted" style="margin-top:14px">' + esc(DATA && DATA.remit_house || '') + '</p></div></div>';
+  setMain(h);
+  by('back').onclick = function () { draw(accountTab); };
+  by('print').onclick = function () { window.print(); };
 }
 
 /* ---------- Statement (printable) ---------- */
