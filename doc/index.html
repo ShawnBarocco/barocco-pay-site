@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>BAROCCO – Document</title>
+<link rel="icon" href="../invoice-logo.png">
+<style>
+:root{--ink:#111;--gold:#B4934C;--gray:#F4F4F2;--line:#e7e2d6}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;margin:0;background:var(--gray);color:var(--ink);font-size:15px}
+header{background:var(--ink);border-bottom:4px solid var(--gold);padding:14px;display:flex;align-items:center;gap:11px}
+header img{height:40px;width:40px;background:#fff;border-radius:50%}
+.brand{color:var(--gold);font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.sub{color:#cfc7b3;font-size:11px;margin-top:2px}
+main{max-width:960px;margin:0 auto;padding:14px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.name{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{display:inline-block;padding:11px 15px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;font-weight:700;font-size:14px;text-decoration:none;cursor:pointer}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#111}
+.frame{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;height:78vh}
+iframe{width:100%;height:100%;border:0}
+.msg{background:#fff;border:1px solid var(--line);border-radius:10px;padding:28px;text-align:center}
+.muted{color:#6f6f6f;font-size:13px}
+</style>
+</head>
+<body>
+<header><img src="../invoice-logo.png" alt=""><div><div class="brand">Barocco</div><div class="sub">Los Angeles · barocco.com · baroccowholesale.com</div></div></header>
+<main>
+  <div id="state" class="msg"><span id="msgtxt">Loading your document…</span></div>
+  <div id="doc" style="display:none">
+    <div class="bar"><div class="name" id="fname">Document</div>
+      <a class="btn gold" id="dl" download>Download PDF</a>
+      <button class="btn" id="pr" type="button">Print</button></div>
+    <div class="frame"><iframe id="pdf" title="Document"></iframe></div>
+    <p class="muted">This private link is only for you. Questions? Reply to the email you received or call (213) 302-8348.</p>
+  </div>
+</main>
+<script>
+(function () {
+  var FN = 'https://orvurxgjmsxgtbxdzllo.supabase.co/functions/v1/doc-link';
+  var t = new URLSearchParams(location.search).get('t') || '';
+  var es = (navigator.language || '').toLowerCase().indexOf('es') === 0;
+  function show(en, sp) { document.getElementById('msgtxt').textContent = es ? sp : en; }
+  if (!/^[a-f0-9]{48}$/.test(t)) { show('This link is not valid.', 'Este enlace no es válido.'); return; }
+  fetch(FN + '?t=' + t).then(function (r) {
+    if (r.status === 410) { show('This link has expired. Please contact us for a new one.', 'Este enlace ha vencido. Contáctenos para recibir uno nuevo.'); return null; }
+    if (!r.ok) { show('This document is not available.', 'Este documento no está disponible.'); return null; }
+    var name = r.headers.get('X-Doc-Filename') || 'BAROCCO-document.pdf';
+    return r.blob().then(function (b) { return { b: b, name: name }; });
+  }).then(function (x) {
+    if (!x) return;
+    var u = URL.createObjectURL(x.b);
+    document.getElementById('fname').textContent = x.name;
+    var dl = document.getElementById('dl'); dl.href = u; dl.setAttribute('download', x.name);
+    var f = document.getElementById('pdf'); f.src = u;
+    document.getElementById('pr').onclick = function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(u); } };
+    document.getElementById('state').style.display = 'none';
+    document.getElementById('doc').style.display = '';
+  }).catch(function () { show('Could not load the document. Please try again.', 'No se pudo cargar el documento. Intente de nuevo.'); });
+})();
+</script>
+</body>
+</html>
