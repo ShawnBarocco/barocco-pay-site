@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>BAROCCO - Credit application</title>
+<style>
+:root{--ink:#111111;--gold:#B4934C;--pale:#F5F0E5;--gray:#F4F4F2;--line:#e7e2d6;--red:#b3261e;--green:#2e7d32}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;margin:0;background:var(--gray);color:var(--ink);font-size:16px;line-height:1.4}
+header{background:var(--ink);color:#fff;padding:16px;text-align:center;letter-spacing:4px;font-weight:bold}
+header span{display:block;color:var(--gold);font-size:11px;letter-spacing:2px;margin-top:4px;font-weight:normal}
+main{max-width:520px;margin:0 auto;padding:16px}
+.box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px}
+h1{font-size:20px;margin:0 0 4px}
+.muted{color:#666;font-size:13px}
+label{display:block;margin-top:14px;font-size:14px;font-weight:bold}
+label small{font-weight:normal;color:#666}
+input[type=text],input[type=email],input[type=tel],input[type=file]{width:100%;font-size:16px;padding:11px;margin-top:4px;border:1px solid #999;border-radius:6px;background:#fff}
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:normal}
+label.check input{width:22px;height:22px;flex:none;accent-color:var(--ink)}
+button{width:100%;font-size:17px;font-weight:bold;padding:15px;border:0;border-radius:6px;background:var(--ink);color:#fff;margin-top:16px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.msg{padding:12px;border-radius:6px;margin-bottom:12px;background:var(--pale)}
+.msg.bad{background:#fdecea;color:var(--red)}
+.msg.good{background:#e8f5e9;color:var(--green);font-weight:bold}
+.hide{display:none}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>BAROCCO<span>CREDIT APPLICATION</span></header>
+<main>
+  <div id="note" class="msg" role="status">Loading...</div>
+  <form id="form" class="box hide" novalidate>
+    <h1 id="company">Your business</h1>
+    <div class="muted">Fields are required unless marked optional.</div>
+    <label>Legal business name<input type="text" name="legal_name" autocomplete="organization"></label>
+    <label>DBA / store name <small>(optional)</small><input type="text" name="dba"></label>
+    <label>EIN <small>(business tax ID, not a Social Security number)</small><input type="text" name="ein" inputmode="numeric" placeholder="12-3456789"></label>
+    <label>Business address<input type="text" name="business_address" autocomplete="street-address"></label>
+    <label>Ship-to address<input type="text" name="ship_to"></label>
+    <label>Owner / contact name<input type="text" name="contact" autocomplete="name"></label>
+    <label>Phone<input type="tel" name="phone" autocomplete="tel"></label>
+    <label>Email<input type="email" name="email" autocomplete="email"></label>
+    <label>Years in business<input type="text" name="years" inputmode="numeric"></label>
+    <label>Number of stores<input type="text" name="stores" inputmode="numeric"></label>
+    <label>Resale certificate number<input type="text" name="resale_cert"></label>
+    <label>Resale certificate copy <small>(optional, PDF or photo, 5 MB at most)</small><input type="file" id="cert" accept="application/pdf,image/jpeg,image/png"></label>
+    <label>Trade reference <small>(optional)</small><input type="text" name="trade_ref"></label>
+    <label class="check"><input type="checkbox" name="authorize"><span>I am authorized to apply for this business, and I authorize BAROCCO (Pandora International) and its credit partner to check the business credit.</span></label>
+    <label>Type your full name as signature<input type="text" name="signed_name"></label>
+    <button id="send" type="submit">Send application</button>
+  </form>
+</main>
+<script>
+(function(){
+  var API="https://orvurxgjmsxgtbxdzllo.supabase.co/functions/v1/credit-application";
+  var t=new URLSearchParams(location.search).get("t")||"";
+  var note=document.getElementById("note"),form=document.getElementById("form"),btn=document.getElementById("send");
+  function say(text,kind){note.textContent=text;note.className="msg"+(kind?" "+kind:"");note.scrollIntoView({block:"nearest"})}
+  fetch(API+"?t="+encodeURIComponent(t)).then(function(r){return r.json()}).then(function(d){
+    if(!d.ok){say(d.error||"This link is no longer active.","bad");return}
+    if(d.submitted){say("We already received the application for "+d.company+". Thank you.","good");return}
+    document.getElementById("company").textContent=d.company;
+    Object.keys(d.prefill||{}).forEach(function(k){if(form.elements[k])form.elements[k].value=d.prefill[k]||""});
+    note.className="msg hide";form.classList.remove("hide");
+  }).catch(function(){say("Could not load the page. Please try again.","bad")});
+  form.addEventListener("submit",function(e){
+    e.preventDefault();
+    var a={};
+    Array.prototype.forEach.call(form.elements,function(el){if(el.name)a[el.name]=el.type==="checkbox"?el.checked:el.value.trim()});
+    var f=document.getElementById("cert").files[0];
+    if(f&&f.size>5000000){say("The file is too large (5 MB at most).","bad");return}
+    btn.disabled=true;
+    var read=f?new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok({type:f.type,data:String(r.result).split(",")[1]})};r.onerror=no;r.readAsDataURL(f)}):Promise.resolve(null);
+    read.then(function(cert){return fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({t:t,application:a,cert:cert})})})
+      .then(function(r){return r.json()}).then(function(d){
+        if(!d.ok){btn.disabled=false;say(d.error||"Something went wrong.","bad");return}
+        form.classList.add("hide");say("Thank you. Your application was received. Your BAROCCO representative will be in touch.","good");
+      }).catch(function(){btn.disabled=false;say("Could not send. Please try again.","bad")});
+  });
+})();
+</script>
+</body>
+</html>
